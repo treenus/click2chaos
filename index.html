@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>click → chaos</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- The layer where all the nonsense gets painted -->
+  <div id="stage" aria-live="polite"></div>
+
+  <!-- HUD -->
+  <header class="hud">
+    <h1>click&nbsp;→&nbsp;chaos</h1>
+    <p class="sub">every click spawns 5 random things from a pile of random APIs</p>
+  </header>
+
+  <footer class="hud hud--bottom">
+    <div class="stats">
+      <span><strong id="clickCount">0</strong> clicks</span>
+      <span><strong id="spawnCount">0</strong> spawns</span>
+      <span><strong id="failCount">0</strong> fails</span>
+    </div>
+    <div class="controls">
+      <button id="clearBtn" type="button">clear</button>
+      <button id="autoBtn" type="button">auto: off</button>
+    </div>
+  </footer>
+
+  <div id="hint" class="hint">click anywhere</div>
+
+  <script src="app.js"></script>
+</body>
+</html>
