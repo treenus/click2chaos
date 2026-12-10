@@ -15,7 +15,8 @@ const autoBtn    = document.getElementById("autoBtn");
 const SPAWNS_PER_CLICK = 5;
 const MAX_ON_SCREEN    = 30;   // keeps the DOM from melting
 const AUTO_INTERVAL_MS = 1400;
-
+const SPAWN_BUFFER_MS  = 700;  // grace period for images to load before painting
+const NO_API_URL       = "https://naas.isalman.dev/no"; // powers the fail cards
 let clicks = 0;
 let spawns = 0;
 let fails  = 0;
@@ -178,7 +179,7 @@ function makeCard(payload, spot) {
     const img = document.createElement("img");
     img.src = payload.url;
     img.alt = payload.label;
-    img.loading = "lazy";
+    img.loading = "eager";
     img.referrerPolicy = "no-referrer";
     img.addEventListener("error", () => el.remove());
 
@@ -203,13 +204,28 @@ function makeCard(payload, spot) {
   return el;
 }
 
-function makeOops(apiName, spot) {
+function makeOops(apiName, spot, reason) {
   const el = document.createElement("div");
   el.className = "spawn oops";
   el.style.left = `${spot.x}px`;
   el.style.top  = `${spot.y}px`;
   el.style.setProperty("--rot", `${randInt(-10, 10)}deg`);
-  el.textContent = `${apiName} let us down 💔`;
+
+  if (reason) {
+    el.style.width = `${randInt(220, 300)}px`;
+
+    const p = document.createElement("p");
+    p.textContent = reason;
+
+    const small = document.createElement("small");
+    small.textContent = `no-as-a-service · ${apiName} failed`;
+
+    el.append(p, small);
+  } else {
+    // fallback: no-as-a-service was too slow or rate-limited
+    el.textContent = `${apiName} let us down 💔`;
+  }
+
   return el;
 }
 
@@ -217,31 +233,90 @@ function makeOops(apiName, spot) {
    the main event
    ------------------------------------------------------------ */
 
-async function spawnOne(spot) {
-  const api = pick(APIS);
+// resolve once the image has loaded/decoded, errored, or the deadline passes
+function preloadImage(url, deadline) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, Math.max(0, deadline - performance.now()));
+    img.onload = finish;
+    img.onerror = finish;
+    img.src = url;
+  });
+}
+
+// fetch a rejection reason, but never wait past the batch deadline
+async function fetchNoReason(deadline) {
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), remaining);
   try {
-    const payload = await api.run();
-    const el = makeCard(payload, spot);
-    stage.appendChild(el);
-    spawns++;
-    spawnCount.textContent = spawns;
-    trimStage();
-  } catch (err) {
-    console.warn(`[${api.name}]`, err);
-    stage.appendChild(makeOops(api.name, spot));
-    fails++;
-    failCount.textContent = fails;
-    trimStage();
+    const res = await fetch(NO_API_URL, { signal: controller.signal });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.reason || null;
+  } catch {
+    return null; // timed out, rate-limited, or offline → use the fallback
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-function chaos() {
+// fetch one payload and build its element (not attached yet)
+async function buildOne(spot) {
+  const api = pick(APIS);
+  try {
+    const payload = await api.run();
+    return { el: makeCard(payload, spot), payload, ok: true };
+  } catch (err) {
+    console.warn(`[${api.name}]`, err);
+    return { spot, apiName: api.name, payload: null, ok: false };
+  }
+}
+
+async function chaos() {
   clicks++;
   clickCount.textContent = clicks;
   hint.classList.add("hide");
 
   const spots = randomSpots(SPAWNS_PER_CLICK);
-  spots.forEach((spot) => spawnOne(spot));
+
+  // 1. fire every request at once
+  const built = await Promise.all(spots.map((spot) => buildOne(spot)));
+
+  // 2. give images a moment to load, and let failed calls fetch a
+  //    rejection reason — both capped by the same deadline
+  const deadline = performance.now() + SPAWN_BUFFER_MS;
+  await Promise.all(
+    built.map((b) => {
+      if (b.ok) {
+        return b.payload.kind === "image"
+          ? preloadImage(b.payload.url, deadline)
+          : null;
+      }
+      return fetchNoReason(deadline).then((reason) => {
+        b.el = makeOops(b.apiName, b.spot, reason);
+      });
+    })
+  );
+
+  // 3. paint the entire batch in a single frame
+  const frag = document.createDocumentFragment();
+  built.forEach((b) => frag.appendChild(b.el));
+  stage.appendChild(frag);
+
+  built.forEach((b) => (b.ok ? spawns++ : fails++));
+  spawnCount.textContent = spawns;
+  failCount.textContent = fails;
+  trimStage();
 }
 
 /* ------------------------------------------------------------

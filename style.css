@@ -137,6 +137,22 @@ body::before {
   color: #ffd9d9;
 }
 
+.oops p {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 1.4;
+  font-style: italic;
+}
+
+.oops small {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  text-align: right;
+}
+
 /* ---------- HUD ---------- */
 .hud {
   position: fixed;
